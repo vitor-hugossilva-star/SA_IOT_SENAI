@@ -8,21 +8,25 @@ Sistema de automação residencial desenvolvido com Arduino Uno R3, integrando s
 
 Acesse os arquivos abaixo para consultar cada parte do projeto:
 
-Documento	Descrição
+### Documento	Descrição
+
 [🔌 Guia de Montagem	Conexões, pinagem e instruções para montar o circuito](conexoes.md)
 
 [💻 Bibliotecas	Bibliotecas necessárias para executar o código](biblioteca.md)
 
 [🔗 Simulação](https://www.tinkercad.com/things/37pSh9Mwq2T-fantabulous-jarv-trug/editel?returnTo=https%3A%2F%2Fwww.tinkercad.com%2Fdashboard%2Fdesigns%2Fall&sharecode=d59R2lBT53n8JPsbTlQE9TkkpJwAhnzyXnXvcwTCWTk)
 
-Acessar circuito no Tinkercad
 
-## 👥 Equipe
+## 👥 Integrantes do Projeto
 
 Curso Técnico SENAI — IoT / Sistemas Embarcados
 
-[Vitor Hugo Soares da Silva]
-[Kalel Bassan]
+
+- **Vitor Hugo Soares da Silva** — [@vitor-hugosilva-star](https://github.com/vitor-hugossilva-star)
+- **Kalel Bassan** — [@kalelbassan-afk](https://github.com/kalelbassan-afk)
+
+Vitor Hugo Soares da Silva
+Kalel Bassan
 
 ## 📄 Licença
 

@@ -32,12 +32,26 @@ const int LIMITE_LUZ = 500; // Ajuste olhando "Luz(A1)" no Monitor Serial (9600)
 const int TEMP_LIMITE = 28;
 const int TEMP_ALVO = 20;
 
+const unsigned long TEMPO_ESPERA_ALARME = 10000UL; // 10s para digitar senha após corte
+const unsigned long TEMPO_SAIDA_ARMAR = 10000UL;   // 10s para sair após apertar '*'
+const unsigned long TIMEOUT_DIGITACAO = 8000UL;    // 8s para desistir se parar de digitar no modo OFF
+
 char senhaDigitada[5] = "";
 int tamSenha = 0;
 
-bool alarmeArmado = false;
+bool sistemaLigado = true;        // Começa ligado ao energizar (pode desligar com * + senha)
+bool laserPronto = false;         // Só dispara depois que o laser bater no LDR pelo menos 1 vez
+bool armando = false;             // Contagem de 10s de saída ao ligar
+bool pedindoSenhaDesarme = false; // Usuário apertou '*' para desligar
+bool contagemAtiva = false;       // Contagem de 10s após corte do laser
 bool alarmeDisparado = false;
 bool feixeEstavaCortado = false;
+
+unsigned long tempoInicioContagem = 0;
+unsigned long tempoInicioArmar = 0;
+unsigned long tempoInicioDigitacao = 0;
+int ultimoSegundo = 10;
+int ultimoSegundoArmar = 10;
 
 bool arLigado = false;
 bool desligadoManual = false;
@@ -55,14 +69,24 @@ unsigned long tempoAnteriorSerial = 0;
 bool atualizarLinha0 = true;
 bool atualizarLinha1 = true;
 
+// Módulo buzzer ativo em LOW: LOW = toca, HIGH = silêncio
+void ligarBuzzer() {
+  digitalWrite(Buzzer, LOW);
+}
+
+void desligarBuzzer() {
+  digitalWrite(Buzzer, HIGH);
+}
+
 void setup() {
   Serial.begin(9600);
 
   pinMode(PinoLaser, OUTPUT);
-  digitalWrite(PinoLaser, HIGH); // Liga o laser
+  digitalWrite(PinoLaser, sistemaLigado ? HIGH : LOW); // Liga ou desliga conforme estado inicial
 
+  digitalWrite(Buzzer, HIGH); // Já garante nível alto antes de virar saída
   pinMode(Buzzer, OUTPUT);
-  noTone(Buzzer);
+  desligarBuzzer();
 
   teclado.setDebounceTime(20); // Debounce para teclado físico real
 
@@ -80,22 +104,30 @@ void setup() {
 }
 
 void loop() {
-  // 1A. Lê o sensor do laser (A1) a cada 50ms (pega cortes rápidos no feixe)
+  // 1A. Lê o sensor do laser (A1) a cada 50ms
   if (millis() - tempoAnteriorSensores >= 50) {
     tempoAnteriorSensores = millis();
 
     int leituraLuz = analogRead(SensorPorta);
-    if (!alarmeArmado && leituraLuz >= LIMITE_LUZ) {
-      alarmeArmado = true;
-    }
-
     bool feixeCortado = (leituraLuz < LIMITE_LUZ);
-    if (alarmeArmado && feixeCortado && !feixeEstavaCortado) {
-      alarmeDisparado = true;
-      atualizarLinha1 = true;
-      tone(Buzzer, 440); // Se achar baixo no buzzer real, mude 440 para 2000
-      estadoSom = true;
-      tempoAnteriorBuzzer = millis();
+
+    if (sistemaLigado && !armando) {
+      if (!laserPronto && !feixeCortado) {
+        laserPronto = true;
+        feixeEstavaCortado = false;
+        Serial.println("Alarme armado (laser alinhado no LDR).");
+      }
+
+      if (laserPronto && feixeCortado && !feixeEstavaCortado && !contagemAtiva && !alarmeDisparado) {
+        contagemAtiva = true;
+        pedindoSenhaDesarme = false;
+        tempoInicioContagem = millis();
+        ultimoSegundo = 10;
+        tamSenha = 0;
+        senhaDigitada[0] = '\0';
+        atualizarLinha1 = true;
+        Serial.println("Laser cortado! Contagem de 10s iniciada...");
+      }
     }
     feixeEstavaCortado = feixeCortado;
 
@@ -110,7 +142,54 @@ void loop() {
     }
   }
 
-  // 1B. Lê o DHT11 (A0) a cada 2000ms (o DHT11 precisa desse intervalo mínimo)
+  // 1B. Contagem de saída de 10s ao apertar '*' para ligar o alarme
+  if (armando) {
+    unsigned long decorridoArmar = millis() - tempoInicioArmar;
+    if (decorridoArmar >= TEMPO_SAIDA_ARMAR) {
+      armando = false;
+      sistemaLigado = true;
+      laserPronto = false;            // Aguarda o feixe estar livre para começar a vigiar
+      digitalWrite(PinoLaser, HIGH);  // Liga o laser junto com o alarme
+      atualizarLinha1 = true;
+      Serial.println("Tempo de saida encerrado! Alarme ON (laser ligado).");
+    } else {
+      int segArmar = 10 - (decorridoArmar / 1000);
+      if (segArmar != ultimoSegundoArmar) {
+        ultimoSegundoArmar = segArmar;
+        atualizarLinha1 = true;
+      }
+    }
+  }
+
+  // 1C. Contagem regressiva de 10s após o corte do laser
+  if (contagemAtiva) {
+    unsigned long decorrido = millis() - tempoInicioContagem;
+    if (decorrido >= TEMPO_ESPERA_ALARME) {
+      contagemAtiva = false;
+      alarmeDisparado = true;
+      atualizarLinha1 = true;
+      ligarBuzzer();
+      estadoSom = true;
+      tempoAnteriorBuzzer = millis();
+      Serial.println("Tempo esgotado! Alarme disparado!");
+    } else {
+      int segundosRestantes = 10 - (decorrido / 1000);
+      if (segundosRestantes != ultimoSegundo) {
+        ultimoSegundo = segundosRestantes;
+        atualizarLinha1 = true;
+      }
+    }
+  }
+
+  // 1D. Timeout caso aperte '*' para desligar e desista no meio
+  if (pedindoSenhaDesarme && (millis() - tempoInicioDigitacao >= TIMEOUT_DIGITACAO)) {
+    pedindoSenhaDesarme = false;
+    tamSenha = 0;
+    senhaDigitada[0] = '\0';
+    atualizarLinha1 = true;
+  }
+
+  // 1E. Lê o DHT11 (A0) a cada 2000ms
   if (millis() - tempoAnteriorDHT >= 2000) {
     tempoAnteriorDHT = millis();
 
@@ -135,16 +214,16 @@ void loop() {
   if (alarmeDisparado) {
     unsigned long agora = millis();
     if (estadoSom && (agora - tempoAnteriorBuzzer >= 100)) {
-      noTone(Buzzer);
+      desligarBuzzer();
       estadoSom = false;
       tempoAnteriorBuzzer = agora;
     } else if (!estadoSom && (agora - tempoAnteriorBuzzer >= 500)) {
-      tone(Buzzer, 440); // Se achar baixo no buzzer real, mude 440 para 2000
+      ligarBuzzer();
       estadoSom = true;
       tempoAnteriorBuzzer = agora;
     }
   } else if (estadoSom) {
-    noTone(Buzzer);
+    desligarBuzzer();
     estadoSom = false;
   }
 
@@ -190,28 +269,59 @@ void loop() {
       atualizarLinha0 = true;
     }
     else if (tecla == '*') {
-      tamSenha = 0;
-      senhaDigitada[0] = '\0';
-      atualizarLinha1 = true;
-    }
-    else if (tecla >= '0' && tecla <= '9') {
-      if (tamSenha < 4) {
-        senhaDigitada[tamSenha] = tecla;
-        tamSenha++;
-        senhaDigitada[tamSenha] = '\0';
+      if (!sistemaLigado && !armando) {
+        // Alarme estava OFF -> ligar é livre, inicia contagem de saída de 10s
+        armando = true;
+        tempoInicioArmar = millis();
+        ultimoSegundoArmar = 10;
+        tamSenha = 0;
+        senhaDigitada[0] = '\0';
         atualizarLinha1 = true;
+        Serial.println("Ligando alarme... 10s para sair.");
       }
-
-      if (tamSenha == 4) {
-        // Se a tecla '2' do teclado continuar falhando, troque esta senha para ex: '1','3','4','5'
-        if (senhaDigitada[0] == '1' && senhaDigitada[1] == '2' && senhaDigitada[2] == '3' && senhaDigitada[3] == '4') {
-          alarmeDisparado = false;
-          noTone(Buzzer);
-          estadoSom = false;
+      else if (sistemaLigado) {
+        // Alarme está ON (seguro, em contagem ou tocando) -> pede/reinicia digitação da senha
+        if (!contagemAtiva && !alarmeDisparado) {
+          pedindoSenhaDesarme = true;
+          tempoInicioDigitacao = millis();
         }
         tamSenha = 0;
         senhaDigitada[0] = '\0';
         atualizarLinha1 = true;
+      }
+    }
+    else if (tecla >= '0' && tecla <= '9') {
+      // Só aceita dígitos se estiver pedindo senha para desligar, na contagem de 10s ou disparado
+      if (pedindoSenhaDesarme || contagemAtiva || alarmeDisparado) {
+        if (pedindoSenhaDesarme) {
+          tempoInicioDigitacao = millis(); // Renova o tempo enquanto estiver digitando
+        }
+
+        if (tamSenha < 4) {
+          senhaDigitada[tamSenha] = tecla;
+          tamSenha++;
+          senhaDigitada[tamSenha] = '\0';
+          atualizarLinha1 = true;
+        }
+
+        if (tamSenha == 4) {
+          // Se a tecla '2' do teclado continuar falhando, troque esta senha para ex: '1','3','4','5'
+          if (senhaDigitada[0] == '1' && senhaDigitada[1] == '2' && senhaDigitada[2] == '3' && senhaDigitada[3] == '4') {
+            sistemaLigado = false;
+            laserPronto = false;
+            armando = false;
+            pedindoSenhaDesarme = false;
+            contagemAtiva = false;
+            alarmeDisparado = false;
+            desligarBuzzer();
+            digitalWrite(PinoLaser, LOW); // Desliga o laser junto com o alarme
+            estadoSom = false;
+            Serial.println("Senha correta! Alarme OFF (laser desligado).");
+          }
+          tamSenha = 0;
+          senhaDigitada[0] = '\0';
+          atualizarLinha1 = true;
+        }
       }
     }
   }
@@ -243,6 +353,22 @@ void loop() {
       lcd.print("INVASAO! ");
       lcd.print(senhaDigitada);
       lcd.print("       ");
+    } else if (contagemAtiva) {
+      lcd.print("SENHA ");
+      lcd.print(ultimoSegundo);
+      lcd.print("s: ");
+      lcd.print(senhaDigitada);
+      lcd.print("     ");
+    } else if (pedindoSenhaDesarme) {
+      lcd.print("OFF Senha: ");
+      lcd.print(senhaDigitada);
+      lcd.print("     ");
+    } else if (armando) {
+      lcd.print("Armando: ");
+      lcd.print(ultimoSegundoArmar);
+      lcd.print("s     ");
+    } else if (!sistemaLigado) {
+      lcd.print("Alarme: OFF     ");
     } else {
       lcd.print("Alarme: Seguro  ");
     }

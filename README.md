@@ -12,7 +12,7 @@ Acesse os arquivos abaixo para consultar cada parte do projeto:
 
 [🔌 Guia de Montagem	Conexões, pinagem e instruções para montar o circuito](conexoes.md)
 
-[💻 Bibliotecas	Bibliotecas necessárias para executar o código](biblioteca.md)
+[💻 Bibliotecas	Bibliotecas necessárias para executar o código](bibliotecas.md)
 
 [🔗 Simulação](https://www.tinkercad.com/things/37pSh9Mwq2T-fantabulous-jarv-trug/editel?returnTo=https%3A%2F%2Fwww.tinkercad.com%2Fdashboard%2Fdesigns%2Fall&sharecode=d59R2lBT53n8JPsbTlQE9TkkpJwAhnzyXnXvcwTCWTk)
 

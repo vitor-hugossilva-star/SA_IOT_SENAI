@@ -71,11 +71,11 @@ bool atualizarLinha1 = true;
 
 // Módulo buzzer ativo em LOW: LOW = toca, HIGH = silêncio
 void ligarBuzzer() {
-  digitalWrite(Buzzer, LOW);
+  tone(Buzzer, 2500);
 }
 
 void desligarBuzzer() {
-  digitalWrite(Buzzer, HIGH);
+  noTone(Buzzer); // Frequência de 2 kHz
 }
 
 void setup() {
@@ -84,7 +84,6 @@ void setup() {
   pinMode(PinoLaser, OUTPUT);
   digitalWrite(PinoLaser, sistemaLigado ? HIGH : LOW); // Liga ou desliga conforme estado inicial
 
-  digitalWrite(Buzzer, HIGH); // Já garante nível alto antes de virar saída
   pinMode(Buzzer, OUTPUT);
   desligarBuzzer();
 
@@ -169,7 +168,7 @@ void loop() {
       alarmeDisparado = true;
       atualizarLinha1 = true;
       ligarBuzzer();
-      estadoSom = true;
+      estadoSom = false;
       tempoAnteriorBuzzer = millis();
       Serial.println("Tempo esgotado! Alarme disparado!");
     } else {
@@ -211,21 +210,25 @@ void loop() {
   }
 
   // 2. Buzzer com bip curto (100ms ligado, 500ms desligado)
-  if (alarmeDisparado) {
-    unsigned long agora = millis();
-    if (estadoSom && (agora - tempoAnteriorBuzzer >= 100)) {
-      desligarBuzzer();
-      estadoSom = false;
-      tempoAnteriorBuzzer = agora;
-    } else if (!estadoSom && (agora - tempoAnteriorBuzzer >= 500)) {
-      ligarBuzzer();
-      estadoSom = true;
-      tempoAnteriorBuzzer = agora;
+  // 2. Sirene de alarme
+if (alarmeDisparado) {
+  unsigned long agora = millis();
+
+  if (agora - tempoAnteriorBuzzer >= 150) {
+    tempoAnteriorBuzzer = agora;
+
+    if (estadoSom) {
+      tone(Buzzer, 2500);
+    } else {
+      tone(Buzzer, 1200);
     }
-  } else if (estadoSom) {
-    desligarBuzzer();
-    estadoSom = false;
+
+    estadoSom = !estadoSom;
   }
+} else {
+  noTone(Buzzer);
+  estadoSom = false;
+}
 
   // 3. Transição da Temperatura (250ms)
   if (arLigado) {
@@ -374,4 +377,5 @@ void loop() {
     }
     atualizarLinha1 = false;
   }
+  
 }
